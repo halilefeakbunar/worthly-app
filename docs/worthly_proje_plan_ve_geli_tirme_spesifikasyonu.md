@@ -326,4 +326,47 @@ Otonom geliştirme başlamadan önce aşağıdakileri hazırlayıp erişim kapsa
 1. Ücretsiz katmanların güncel limitleri ve faturalandırma ayarları görülünce hangi servislerin maliyetsiz şekilde kullanılabileceği.
 2. Uygulama mağazalarında yayın hedefi ve bunun gerektirdiği hesap/üyelik maliyetleri.
 
-Bu kararlar netleşene kadar güvenli varsayılan: yalnızca yerel geliştirme ve mock AI, fotoğrafı kalıcı saklamama, abonelik/hatırlatma eklememe, servislerde faturalandırmayı açmama ve üretim ortamında hiçbir otomatik değişiklik yapmamaktır.
+Bu kararlar netleşene kadar güvenli varsayılan: yerel geliştirme ve gerektiğinde mock AI, fotoğrafı kalıcı saklamama, abonelik/hatırlatma eklememe, servislerde faturalandırmayı açmama ve üretim ortamında hiçbir otomatik değişiklik yapmamaktır. Gemini Edge Function geliştirme projesine dağıtılmış olsa da gerçek çağrı ve maliyet limiti doğrulanmadan üretim kullanımı yapılmamalıdır.
+
+## 12. Güncel Proje Durumu (20 Aralık 2026)
+
+Bu bölüm, uygulama geliştirme ve hesap bağlantıları ilerledikçe güncellenir. “Hazır” yalnızca belirtilen parçanın tamamlandığını ifade eder; MVP'nin tüm kabul kriterlerinin geçtiği anlamına gelmez.
+
+### Tamamlananlar
+
+* **GitHub:** `halilefeakbunar/worthly-app` private deposu oluşturuldu. İlk sürüm `main` dalına `b0b098b` commit'iyle push edildi.
+* **Yerel uygulama iskeleti:** Expo SDK 58, React Native, TypeScript ve Expo Router kuruldu. Supabase client, temel auth ekranı, envanter, ürün giriş/değerlendirme ve rapor ekranlarının ilk sürümü eklendi.
+* **Supabase:** `worthly-dev` adlı Free Plan geliştirme projesi `eu-central-2` bölgesinde oluşturuldu ve `ACTIVE_HEALTHY` duruma ulaştı. Mobil uygulamanın URL ve publishable key'i yerel `.env` dosyasına yazıldı; `.env` Git tarafından yok sayılır ve depoya eklenmemiştir.
+* **Veritabanı:** Profiller, ürünler ve kullanım kayıtları tabloları oluşturuldu; RLS politikaları, temel alan doğrulamaları, kullanıcı profili trigger'ı ve indeksler uygulandı. Aynı şema migration dosyası olarak `supabase/migrations/` altında kaynak kontrole eklendi.
+* **Gemini backend:** `GEMINI_API_KEY` Supabase Edge Function Secrets içinde tanımlı. JWT doğrulamalı `analyze-product` Edge Function dağıtıldı; giriş kontrolü, görsel boyutu sınırı ve AI JSON yanıtı doğrulaması bulunuyor. Anahtar sohbet veya kaynak koda alınmadı.
+* **İlk doğrulama:** `npx tsc --noEmit` ve `npx expo export --platform web` başarılı.
+
+### Devam eden / kısmen tamamlananlar
+
+* **Faz 1 — Altyapı:** Expo, TypeScript, Router, Supabase SDK ve Zustand hazır. Planlanan bütün görsel paketleri/NativeWind entegrasyonu henüz kullanılmıyor; uygulamanın görsel tasarımı ilk iskelet düzeyinde.
+* **Faz 2 — Supabase/AI:** Şema canlı geliştirme projesine uygulandı ve Edge Function dağıtıldı. Migration henüz temiz bir boş veritabanında tekrar çalıştırılarak doğrulanmadı; RLS için iki kullanıcıyla olumsuz erişim testleri yok. Gemini çağrısı, maliyet/ücretsiz kota koşulları ve model erişimi doğrulanmadığı için henüz uçtan uca test edilmedi.
+* **Faz 3 — Ekranlar:** E-posta/şifre ile temel kayıt/giriş, ürün ekleme, sahip olunan ürünleri çekme, kullanım logu ekleme ve basit rapor iskeleti var. Ürün değerlendirme sonucu kullanıcıya ayrı önizleme/onay adımıyla gösterilmiyor; fotoğraf seçilirse AI çağrısı yapılıyor, fotoğrafsız analiz akışı henüz AI'ya bağlanmıyor. Apple/Google OAuth, çıkış, silme/geri alma, kullanım logu silme ve destek formu henüz yok.
+* **AI ve fiyat:** Uygulama AI tarafından tespit edilen fiyatı açık kullanıcı onayı almadan ürün kaydına uygulamamalı; mevcut ilk ekran bunun için gereken sonuç/onay akışını henüz tamamlamıyor. Gerçek AI'ya fiyat göndermeden önce ürün fiyatının ve TRY'nin kullanıcı girdisi olarak korunması test edilmeli.
+
+### Henüz yapılmamışlar / MVP tamamlanmadan önce gerekenler
+
+* Apple ve Google OAuth ayarları, yönlendirme URL'leri ve gerçek cihazda giriş testi.
+* Test altyapısı: maliyet formülü, input doğrulama, AI yanıt şeması ve RLS çapraz kullanıcı testleri; şu anda otomatik davranış testleri yok.
+* Cihazda/emülatörde ana akışların test edilmesi; hata, yüklenme, boş durum, izin reddi ve bağlantı kesintisi UX'i.
+* AI çağrısı için Google AI Studio faturalandırma/kota/harcama koşullarının kullanıcı tarafından teyidi. Canlı AI çağrıları açık bütçe sınırı nedeniyle beklemede; Edge Function'ın dağıtılmış olması ücretli kullanım onayı değildir.
+* Kullanım kaydını geri alma, tarih/saat dilimi davranışı, ürün ayrıntısı/düzenleme, hesap/veri silme ve destek formu.
+* EAS, TestFlight, Play Internal Testing, gizlilik politikası ve mağaza hazırlıkları. Expo/mağaza hesapları veya ücretli üyelikler bağlanmadı; mağaza yayını kapsam dışı ve ayrıca onay bekler.
+* `npm install` sırasında 7 orta seviyeli npm audit uyarısı raporlandı. Bağımlılıkların etkisi ayrıca incelenmeden `npm audit fix --force` çalıştırılmadı.
+
+### Şu anki genel değerlendirme
+
+Proje **Faz 1’in temel iskeleti** ve **Faz 2’nin backend başlangıç adımları** seviyesinde. Faz 3 için ekranların ilk taslakları mevcut, fakat kritik kullanıcı akışları tamamlanıp doğrulanmadı. Uygulama şu anda demo/MVP geliştirme başlangıcıdır; üretime veya mağazaya çıkmaya hazır değildir.
+
+### Önerilen sonraki sıra
+
+1. Yerel uygulamayı gerçek cihazda açıp mevcut kayıt/giriş ve navigation sorunlarını düzeltmek.
+2. Ürün ekleme formunu ve AI analiz sonucunu birbirinden ayırmak; görsel olmadan manuel akışı eksiksiz yapmak; AI fiyatını kullanıcı onayına bağlamak.
+3. OAuth sağlayıcılarını ve uygulama deep link'lerini yapılandırmak; gerekli hesap ekranlarını kullanıcı kendi oturumuyla açmalı.
+4. RLS ve ürün/kullanım kuralları için otomatik testleri eklemek; temiz kurulum migration'ını doğrulamak.
+5. Gemini ücretsiz kullanım ve harcama sınırları netleşmeden gerçek çağrı yapmamak; netleşince sınırlı test ve açık onayla doğrulamak.
+6. Destek formu, veri silme ve gizlilik gereksinimlerini tamamlamak; ancak bundan sonra kapalı test build'lerine geçmek.
