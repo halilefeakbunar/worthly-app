@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Alert,
   Image,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -15,18 +16,19 @@ import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { ArrowLeft, ArrowRight, Camera, Check, ImagePlus, Sparkles } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
+import {
+  calculateCostPerUse,
+  isAnalysisResult,
+  isComparisonResult,
+  parseAnalysisInputs,
+  parsePrice,
+  type AnalysisResult,
+  type ComparisonResult,
+} from '../../lib/analysis';
 import { demoProducts, type DemoProduct } from '../../lib/demoProducts';
 import { supabase } from '../../lib/supabase';
 import { colors } from '../../lib/theme';
 import type { ProductStatus, VerdictType } from '../../types/database';
-
-type AnalysisResult = {
-  product_name: string;
-  category: string | null;
-  detected_price: number | null;
-  verdict: VerdictType;
-  reasoning: string;
-};
 
 const verdictLabels: Record<VerdictType, string> = {
   worth_it: 'Değer',
@@ -40,26 +42,6 @@ const verdictColors: Record<VerdictType, string> = {
   rethink: colors.danger,
 };
 
-function isAnalysisResult(value: unknown): value is AnalysisResult {
-  if (typeof value !== 'object' || value === null) return false;
-  const result = value as Record<string, unknown>;
-  return typeof result.product_name === 'string' &&
-    result.product_name.trim().length > 0 &&
-    (typeof result.category === 'string' || result.category === null) &&
-    (result.detected_price === null ||
-      (typeof result.detected_price === 'number' && Number.isFinite(result.detected_price) && result.detected_price > 0)) &&
-    (result.verdict === 'worth_it' || result.verdict === 'reasonable' || result.verdict === 'rethink') &&
-    typeof result.reasoning === 'string' &&
-    result.reasoning.trim().length > 0;
-}
-
-function parsePrice(value: string) {
-  const normalized = value.trim().replace(/\s/g, '');
-  return Number(normalized.includes(',')
-    ? normalized.replace(/\./g, '').replace(',', '.')
-    : normalized);
-}
-
 function isResponseError(value: unknown): value is Error & { context: Response } {
   return value instanceof Error &&
     'context' in value &&
@@ -69,6 +51,14 @@ function isResponseError(value: unknown): value is Error & { context: Response }
 async function getAnalysisErrorMessage(error: unknown) {
   if (isResponseError(error)) {
     const body: unknown = await error.context.clone().json().catch(() => null);
+    if (typeof body === 'object' && body !== null && 'error' in body) {
+      if (body.error === 'Server configuration missing') {
+        return 'Yerel AI yapılandırması eksik. Gemini anahtarı Supabase Edge Function’a eklenmeli.';
+      }
+      if (body.error === 'Unauthorized') {
+        return 'Oturum doğrulanamadı. Tekrar giriş yap.';
+      }
+    }
     if (typeof body === 'object' && body !== null && 'providerStatus' in body) {
       const status = body.providerStatus;
       if (typeof status === 'number') {
@@ -139,6 +129,9 @@ export default function ScanScreen() {
   const [selectedDemoId, setSelectedDemoId] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [comparison, setComparison] = useState<ComparisonResult | null>(null);
+  const [comparisonError, setComparisonError] = useState<string | null>(null);
+  const [comparisonBusy, setComparisonBusy] = useState(false);
   const [reviewName, setReviewName] = useState('');
   const [reviewPrice, setReviewPrice] = useState('');
   const [reviewing, setReviewing] = useState(false);
@@ -175,9 +168,50 @@ export default function ScanScreen() {
         quality: 0.6,
       });
       if (!result.canceled) {
+        const base64 = result.assets[0].base64 ?? undefined;
         setSelectedDemoId(null);
-        setImageBase64(result.assets[0].base64 ?? undefined);
+        setImageBase64(base64);
         setImagePreview({ uri: result.assets[0].uri });
+        setAnalysis(null);
+        setAnalysisError(null);
+        setComparison(null);
+        setComparisonError(null);
+        if (reviewing && base64) {
+          await analyzeReviewImage(base64);
+        }
+      }
+
+      async function analyzeReviewImage(base64: string) {
+        const numericPrice = parsePrice(reviewPrice);
+        const numericUses = Number(monthlyUses);
+        const numericLifespan = Number(lifespan);
+        if (!Number.isFinite(numericPrice) || numericPrice <= 0 ||
+          !Number.isInteger(numericUses) || numericUses <= 0 ||
+          !Number.isInteger(numericLifespan) || numericLifespan <= 0) {
+          setAnalysisError('Fotoğraf tanıma için geçerli fiyat, kullanım ve ömür bilgisi gerekli.');
+          return;
+        }
+
+        setBusy(true);
+        try {
+          const { data, error } = await supabase.functions.invoke('analyze-product', {
+            body: {
+              price: numericPrice,
+              currency: 'TRY',
+              estimated_uses_per_month: numericUses,
+              estimated_lifespan_months: numericLifespan,
+              image_base64: base64,
+            },
+          });
+          if (error) throw error;
+          if (!isAnalysisResult(data)) throw new Error('AI yanıtı beklenen biçimde değil.');
+          setAnalysis(data);
+          setReviewName((current) => current.trim() || data.product_name);
+        } catch (error) {
+          setAnalysisError(await getAnalysisErrorMessage(error));
+        } finally {
+          setBusy(false);
+        }
       }
     } catch (error) {
       Alert.alert('Fotoğraf seçilemedi', error instanceof Error ? error.message : 'Galeri açılamadı.');
@@ -185,15 +219,12 @@ export default function ScanScreen() {
   }
 
   async function prepareReview() {
-    const numericPrice = parsePrice(price);
-    const numericUses = Number(monthlyUses);
-    const numericLifespan = Number(lifespan);
-    if (!Number.isFinite(numericPrice) || numericPrice <= 0 || numericPrice > 100_000_000 ||
-      !Number.isInteger(numericUses) || numericUses <= 0 || numericUses > 10_000 ||
-      !Number.isInteger(numericLifespan) || numericLifespan <= 0 || numericLifespan > 1_200) {
+    const inputs = parseAnalysisInputs(price, monthlyUses, lifespan);
+    if (!inputs) {
       Alert.alert('Bilgileri kontrol et', 'Fiyat pozitif olmalı; kullanım ve ömür değerleri tanımlı sınırlar içinde tam sayı olmalı.');
       return;
     }
+    const { price: numericPrice, monthlyUses: numericUses, lifespan: numericLifespan } = inputs;
 
     setBusy(true);
     setAnalysis(null);
@@ -265,7 +296,11 @@ export default function ScanScreen() {
         return;
       }
 
-      const estimatedCostPerUse = confirmedPrice / (Number(monthlyUses) * Number(lifespan));
+      const estimatedCostPerUse = calculateCostPerUse(
+        confirmedPrice,
+        Number(monthlyUses),
+        Number(lifespan),
+      );
       const { error } = await supabase.from('products').insert({
         user_id: userData.user.id,
         name: confirmedName,
@@ -292,6 +327,36 @@ export default function ScanScreen() {
     }
   }
 
+  async function compareAlternatives() {
+    const currentPrice = parsePrice(reviewPrice);
+    const productName = reviewName.trim();
+    if (!productName || !Number.isFinite(currentPrice) || currentPrice <= 0) {
+      setComparisonError('Alternatif araması için ürün adı ve geçerli fiyat gerekli.');
+      return;
+    }
+
+    setComparisonBusy(true);
+    setComparison(null);
+    setComparisonError(null);
+    try {
+      const { data, error } = await supabase.functions.invoke('compare-products', {
+        body: {
+          product_name: productName,
+          category: analysis?.category ?? null,
+          current_price: currentPrice,
+          currency: 'TRY',
+        },
+      });
+      if (error) throw error;
+      if (!isComparisonResult(data)) throw new Error('Karşılaştırma yanıtı beklenen biçimde değil.');
+      setComparison(data);
+    } catch (error) {
+      setComparisonError(await getAnalysisErrorMessage(error));
+    } finally {
+      setComparisonBusy(false);
+    }
+  }
+
   function resetForm() {
     setReviewing(false);
     setSelectedDemoId(null);
@@ -299,6 +364,9 @@ export default function ScanScreen() {
     setImagePreview(undefined);
     setAnalysis(null);
     setAnalysisError(null);
+    setComparison(null);
+    setComparisonError(null);
+    setComparisonBusy(false);
     setName('');
     setPrice('');
     setMonthlyUses('4');
@@ -306,7 +374,11 @@ export default function ScanScreen() {
   }
 
   if (reviewing) {
-    const estimatedCostPerUse = parsePrice(reviewPrice) / (Number(monthlyUses) * Number(lifespan));
+    const estimatedCostPerUse = calculateCostPerUse(
+      parsePrice(reviewPrice),
+      Number(monthlyUses),
+      Number(lifespan),
+    );
 
     return (
       <ScreenContainer>
@@ -326,7 +398,25 @@ export default function ScanScreen() {
             <Text style={styles.demoNoticeText}>Bu bir AI görsel testi. Hiçbir ürün hesabına kaydedilmeyecek.</Text>
           </View>
         )}
-        {imagePreview && <Image source={imagePreview} resizeMode="contain" style={styles.reviewImage} />}
+        <Pressable
+          disabled={busy}
+          onPress={() => void pickImage()}
+          style={({ pressed }) => [styles.photoCard, pressed && styles.pressed, busy && styles.disabled]}
+        >
+          {imagePreview ? (
+            <Image source={imagePreview} resizeMode="contain" style={styles.reviewImage} />
+          ) : (
+            <View style={styles.photoPlaceholder}>
+              <ImagePlus color={colors.primary} size={24} />
+            </View>
+          )}
+          <View style={styles.photoCopy}>
+            <Text style={styles.photoTitle}>{imagePreview ? 'Fotoğrafı değiştir' : 'Ürün fotoğrafı ekle'}</Text>
+            <Text style={styles.photoCaption}>
+              Fotoğraf eklenirse ürün tanınır ve daha ucuz seçenekler aranabilir.
+            </Text>
+          </View>
+        </Pressable>
         {analysisError && (
           <View style={styles.errorCard}>
             <Text style={styles.errorTitle}>AI analizi tamamlanamadı</Text>
@@ -350,6 +440,41 @@ export default function ScanScreen() {
             </View>
             <Text style={styles.resultName}>{analysis.product_name}</Text>
             <Text style={styles.resultText}>{analysis.reasoning}</Text>
+          </View>
+        )}
+
+        {imageBase64 && (
+          <View style={styles.comparisonCard}>
+            <Text style={styles.comparisonTitle}>Daha ucuz seçenekleri ara</Text>
+            <Text style={styles.comparisonCaption}>
+              Güncel internet ilanlarını kaynak bağlantılarıyla kontrol eder. Fiyat ve kaynak doğrulaması kullanıcıya bırakılır.
+            </Text>
+            <Pressable
+              disabled={comparisonBusy}
+              onPress={() => void compareAlternatives()}
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed, comparisonBusy && styles.disabled]}
+            >
+              <Text style={styles.secondaryButtonText}>
+                {comparisonBusy ? 'İlanlar aranıyor…' : 'İnternetteki seçenekleri ara'}
+              </Text>
+            </Pressable>
+            {comparisonError && <Text style={styles.errorText}>{comparisonError}</Text>}
+            {comparison?.alternatives.map((item) => (
+              <Pressable
+                key={`${item.source_url}-${item.price}`}
+                onPress={() => void Linking.openURL(item.source_url)}
+                style={styles.alternativeRow}
+              >
+                <View style={styles.alternativeCopy}>
+                  <Text style={styles.alternativeName}>{item.name}</Text>
+                  <Text style={styles.alternativeSource}>{item.source_title}</Text>
+                </View>
+                <Text style={styles.alternativePrice}>{item.price.toFixed(2)} ₺</Text>
+              </Pressable>
+            ))}
+            {comparison && comparison.alternatives.length === 0 && (
+              <Text style={styles.comparisonEmpty}>Daha ucuz doğrulanmış bir seçenek bulunamadı.</Text>
+            )}
           </View>
         )}
 
@@ -758,10 +883,28 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   reviewImage: {
-    width: '100%',
-    height: 190,
-    borderRadius: 19,
+    width: 74,
+    height: 74,
+    borderRadius: 14,
     backgroundColor: colors.surface,
+  },
+  photoCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+  },
+  photoPlaceholder: {
+    width: 74,
+    height: 74,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.accentSoft,
   },
   errorCard: {
     gap: 5,
@@ -825,6 +968,54 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: 12,
     lineHeight: 18,
+  },
+  comparisonCard: {
+    gap: 12,
+    padding: 16,
+    borderRadius: 17,
+    backgroundColor: colors.surface,
+  },
+  comparisonTitle: {
+    color: colors.ink,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  comparisonCaption: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  alternativeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    padding: 12,
+    borderRadius: 13,
+    backgroundColor: colors.accentSoft,
+  },
+  alternativeCopy: {
+    flex: 1,
+    gap: 3,
+  },
+  alternativeName: {
+    color: colors.ink,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  alternativeSource: {
+    color: colors.muted,
+    fontSize: 10,
+  },
+  alternativePrice: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  comparisonEmpty: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 16,
   },
   detectedPrice: {
     flexDirection: 'row',

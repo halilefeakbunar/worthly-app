@@ -3,6 +3,8 @@ import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ArrowRight, PackageOpen, Sparkles } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
+import { confirmAction } from '../../lib/confirm';
+import { getLocalDateKey } from '../../lib/date';
 import { demoProducts } from '../../lib/demoProducts';
 import { supabase } from '../../lib/supabase';
 import { colors } from '../../lib/theme';
@@ -16,6 +18,7 @@ export default function InventoryScreen() {
   const products = useInventoryStore((state) => state.products);
   const setProducts = useInventoryStore((state) => state.setProducts);
   const [usageCounts, setUsageCounts] = useState<Record<string, number>>({});
+  const [todayUsage, setTodayUsage] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -33,12 +36,13 @@ export default function InventoryScreen() {
     setProducts(rows);
     if (!rows.length) {
       setUsageCounts({});
+      setTodayUsage({});
       return;
     }
 
     const { data: usageData, error: usageError } = await supabase
       .from('usage_logs')
-      .select('product_id')
+      .select('product_id, used_at')
       .in('product_id', rows.map((item) => item.id));
     if (usageError) {
       Alert.alert('Kullanım verileri yüklenemedi', usageError.message);
@@ -46,17 +50,21 @@ export default function InventoryScreen() {
     }
 
     const counts: Record<string, number> = {};
+    const todayUsageRows: Record<string, boolean> = {};
+    const today = getLocalDateKey();
     for (const row of usageData ?? []) {
       counts[row.product_id] = (counts[row.product_id] ?? 0) + 1;
+      if (row.used_at === today) todayUsageRows[row.product_id] = true;
     }
     setUsageCounts(counts);
+    setTodayUsage(todayUsageRows);
   }, [setProducts]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   async function logUsageToday(product: Product) {
     setBusyId(product.id);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getLocalDateKey();
     const { error } = await supabase.from('usage_logs').insert({
       product_id: product.id,
       used_at: today,
@@ -69,6 +77,36 @@ export default function InventoryScreen() {
       return;
     }
     await load();
+  }
+
+  async function undoUsageToday(product: Product) {
+    setBusyId(product.id);
+    const today = getLocalDateKey();
+    const { data, error } = await supabase
+      .from('usage_logs')
+      .delete()
+      .eq('product_id', product.id)
+      .eq('used_at', today)
+      .select('id');
+    setBusyId(null);
+    if (error) {
+      Alert.alert('Kullanım geri alınamadı', error.message);
+      return;
+    }
+    if (!data?.length) {
+      Alert.alert('Kullanım bulunamadı', 'Bugün için kayıtlı kullanım zaten kaldırılmış.');
+      return;
+    }
+    await load();
+  }
+
+  function confirmUndoUsage(product: Product) {
+    confirmAction(
+      'Bugünün kullanımını geri al?',
+      'Bu ürüne bugün eklediğin kullanım kaydı kaldırılacak.',
+      'Geri al',
+      () => void undoUsageToday(product),
+    );
   }
 
   const totalValue = products.reduce((sum, product) => sum + Number(product.price), 0);
@@ -151,10 +189,24 @@ export default function InventoryScreen() {
                 </View>
                 <Pressable
                   disabled={busyId === product.id}
-                  onPress={() => void logUsageToday(product)}
-                  style={({ pressed }) => [styles.usageButton, pressed && styles.pressed, busyId === product.id && styles.disabled]}
+                  onPress={() => todayUsage[product.id]
+                    ? confirmUndoUsage(product)
+                    : void logUsageToday(product)}
+                  style={({ pressed }) => [
+                    styles.usageButton,
+                    todayUsage[product.id] && styles.undoButton,
+                    pressed && styles.pressed,
+                    busyId === product.id && styles.disabled,
+                  ]}
                 >
-                  <Text style={styles.usageButtonText}>{busyId === product.id ? 'Ekleniyor…' : 'Bugün kullandım'}</Text>
+                  <Text style={[
+                    styles.usageButtonText,
+                    todayUsage[product.id] && styles.undoButtonText,
+                  ]}>
+                    {busyId === product.id
+                      ? todayUsage[product.id] ? 'Geri alınıyor…' : 'Ekleniyor…'
+                      : todayUsage[product.id] ? 'Bugünün kullanımını geri al' : 'Bugün kullandım'}
+                  </Text>
                 </Pressable>
               </View>
             );
@@ -419,6 +471,12 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontSize: 12,
     fontWeight: '800',
+  },
+  undoButton: {
+    backgroundColor: '#FCEAE7',
+  },
+  undoButtonText: {
+    color: colors.danger,
   },
   pressed: {
     opacity: 0.82,

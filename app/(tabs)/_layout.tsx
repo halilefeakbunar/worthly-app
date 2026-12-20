@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { ChartNoAxesColumn, Package, ScanLine } from 'lucide-react-native';
+import { ChartNoAxesColumn, Package, ScanLine, Settings } from 'lucide-react-native';
 import { colors } from '../../lib/theme';
 
 export default function TabsLayout() {
@@ -39,6 +39,13 @@ export default function TabsLayout() {
         options={{
           title: 'Karnem',
           tabBarIcon: ({ color, size }) => <ChartNoAxesColumn color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: 'Ayarlar',
+          tabBarIcon: ({ color, size }) => <Settings color={color} size={size} />,
         }}
       />
     </Tabs>
