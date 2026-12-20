@@ -38,9 +38,9 @@ Bu teknoloji yığını, hem iOS hem Android'de tek kod tabanıyla hızlı geli�
 
   * *Neden?* Fotoğrafları saklamak (Storage), kullanıcı girişleri (Auth) ve envanter verilerini tutmak (PostgreSQL) tek çatı altında, sunucu yönetimi gerektirmez.
 
-* **Yapay Zeka (Vision & LLM):** **Google Gemini 1.5 Flash** veya **OpenAI GPT-4o-mini** API.
+* **Yapay Zeka (Vision & LLM):** Gemini API; geliştirme projesindeki varsayılan `gemini-3.5-flash-lite` modelidir. Model sürümü, görsel desteği, Free Tier kotası ve ücretleri canlı kullanımdan önce tekrar doğrulanmalıdır. Mobil uygulama sağlayıcı anahtarını görmemeli; çağrılar Supabase Edge Function üzerinden yapılmalıdır.
 
-  * *Neden?* Görüntü tanıma (ürün + fiyat etiketi), hızlı yanıt süresi ve çok düşük maliyet. (Güvenlik için API çağrıları doğrudan mobilden değil, **Supabase Edge Functions** üzerinden yapılmalıdır).
+  * *Sınır:* Görselde bulunmayan fiyat veya ürün özelliği uydurulmamalı. Ürün karşılaştırması için AI yalnızca izinli kaynaklardan alınan doğrulanabilir metrikleri özetlemeli; kaynak erişimi ayrıca onaylanmalıdır.
 
 * **Yayınlama & CI/CD:** **EAS (Expo Application Services)** — App Store ve Google Play'e build alıp göndermek için.
 
@@ -62,7 +62,8 @@ worthly-app/
 │   │   └── report.tsx          # Alışveriş Karnesi (İstatistikler)
 │   ├── product/
 │   │   ├── analyze.tsx         # AI Analiz & Karar Sonucu Ekranı
-│   │   └── [id].tsx            # Ürün Detay & Kullanım Geçmişi
+│   │   ├── [id].tsx            # Ürün Detay & Kullanım Geçmişi
+│   │   └── compare.tsx         # İsteğe bağlı, henüz planlanan ürün karşılaştırması
 │   └── _layout.tsx             # Root Layout
 ├── components/                 # Tekrar kullanılabilir UI bileşenleri
 │   ├── ProductCard.tsx
@@ -77,10 +78,14 @@ worthly-app/
 │   └── database.ts             # TypeScript veri tipleri
 └── supabase/
     └── functions/
-        └── analyze-product/    # Vision AI işlemini yapan Edge Function
+        ├── analyze-product/    # Vision AI işlemini yapan Edge Function
+        │   └── index.ts
+        └── compare-products/   # İleriki faz: izinli kaynaklardan veri alan opsiyonel endpoint
             └── index.ts
 
 ```
+
+`compare.tsx` ve `compare-products` yalnızca planlanan bileşenlerdir; henüz uygulanmamıştır. Karşılaştırma istekleri istemciden perakende sitelerine doğrudan gitmemeli; onaylı API/affiliate feed'i veya kullanıcının verdiği bağlantı sunucu tarafında işlenmeli, her metrik kaynak ve alınma zamanı taşımalıdır.
 
 ## 4. Veritabanı Şeması (Supabase / PostgreSQL)
 
@@ -123,6 +128,8 @@ CREATE TABLE usage_logs (
 );
 
 ```
+
+İsteğe bağlı karşılaştırma ilk sürümde veritabanına kalıcı kayıt yazmaz; sonuçlar kaynak ve `fetched_at` bilgisiyle kullanıcıya gösterilir. İleride önbellek gerekirse ayrı, süreli ve RLS korumalı bir şema kullanılmalı; lisans açıkça izin vermedikçe ham yorum metni saklanmamalı, yalnızca gerekli toplu puan/yorum istatistikleri tutulmalıdır.
 
 ## 5. İş Mantığı ve Hesaplama Formülleri
 
@@ -217,16 +224,17 @@ GitHub Copilot ile projeyi geliştirirken aşağıdaki sırayı (task list) taki
 6. Kullanıcıya ait ürün ve kullanım kayıtlarının saklanması, çevrim içi bağlantı yokken anlaşılır hata ve yeniden deneme deneyimi.
 7. Temel rapor: sahip olunan ürün sayısı, toplam kayıtlı satın alma bedeli ve ürün başına gerçek kullanım maliyeti.
 8. Hesabı silme ve kullanıcı verilerini dışa aktarma/silme sürecinin tanımlanması; mağaza gönderimi öncesinde gizlilik metinleri.
+9. **İsteğe bağlı ürün karşılaştırması:** Kullanıcı isterse ürün değerlendirmesinden sonra benzer ürünleri; kategoriye uygun teknik ölçütler, güncel fiyat ve kaynağı belli puan/yorum bilgileriyle yan yana görebilir. Yalnızca kullanım şartları ve lisansı uygun, maliyeti onaylanmış veri kaynakları varsa etkinleştirilir; aksi durumda karşılaştırma MVP'de kapalı kalır.
 
 ### İlk sürümden sonraya bırak
 
 * Push bildirimleri ve kullanım alışkanlığı hatırlatmaları.
 * Rozetler, paylaşılabilir sosyal medya kartları ve oyunlaştırma.
 * Abonelik, RevenueCat, ücretsiz kullanım kotaları ve ödeme duvarı.
-* Otomatik fiyat takibi, web'den ürün/alternatif arama ve ikinci el pazar yeri entegrasyonları.
+* Sürekli/otomatik fiyat takibi, izinsiz perakende sitesi tarama (scraping) ve ikinci el pazar yeri entegrasyonları.
 * Fiyat geçmişi, gelişmiş analitik, sosyal özellikler ve çevrim dışı tam senkronizasyon.
 
-Bu özellikler ancak MVP kullanımı ve kullanıcı geri bildirimi doğrulandıktan, ayrıca maliyet ve gizlilik etkileri değerlendirildikten sonra planlanmalıdır. Freemium limitleri de gerçek AI maliyeti ve kullanım verisi ölçülmeden kesinleştirilmemelidir.
+Karşılaştırma ekranı, temel Worthly akışını zorunlu kılmayan isteğe bağlı bir özelliktir. Veri erişim izni, kaynak kalitesi ve toplam maliyet onaylanamazsa daha sonraki faza bırakılır. Diğer özellikler de MVP kullanımı ve kullanıcı geri bildirimi doğrulandıktan sonra planlanmalıdır. Freemium limitleri gerçek AI maliyeti ve kullanım verisi ölçülmeden kesinleştirilmemelidir.
 
 ## 8. Ürün Kuralları ve Ölçülebilir Kabul Kriterleri
 
@@ -236,6 +244,10 @@ Bu özellikler ancak MVP kullanımı ve kullanıcı geri bildirimi doğrulandık
 * AI sonucu geçerli şemaya uymuyorsa uygulama bunu açık hata olarak göstermeli; bozuk/eksik yanıtı sessizce geçerli karar gibi kaydetmemelidir. AI kullanılamadığında manuel değerlendirme/kayıt mümkün olmalıdır.
 * Bir ürün için aynı gün ikinci kullanım kaydı oluşturulamaması ürün kuralıdır. Kullanıcı yanlışlıkla eklediği kaydı geri alabilmelidir. Kullanım sayısı, ayrı bir sayaç yerine kullanım kayıtlarından türetilmeli veya kayıtlarla atomik olarak güncellenmelidir.
 * Gerçek kullanım maliyeti `satın alma fiyatı / kullanım kayıtlarının sayısı` olarak tanımlanmalı; hiç kullanım yoksa sayı yerine "Henüz kullanılmadı" gösterilmelidir. Tahmini maliyet ile gerçek maliyet arayüzde ayrı adlandırılmalıdır.
+* Karşılaştırma isteğe bağlı olmalı; kullanıcı açıkça başlatmadıkça alternatif ürün araması ve buna bağlı üçüncü taraf istekleri yapılmamalıdır. Her fiyat, teknik özellik ve puan için kaynak ve son kontrol zamanı gösterilmelidir.
+* AI kategoriye göre karşılaştırma ölçütü önerebilir ancak yalnızca onaylı metrik şemasını seçmeli; kaynağı bulunmayan değer üretmemeli, eksik veriyi "bulunamadı" göstermelidir. Ölçü birimi ve ürün sınıfı eşleşmeden farklı değerler doğrudan kıyaslanmamalıdır (ör. motorun elektrik tüketim watt'ı, emiş gücüyle aynı metrik değildir).
+* Puan gösteriminde platform adı, ortalama puan, yorum sayısı ve veri tarihi birlikte sunulmalıdır. Kullanıcı yorumlarından türetilen ortalama ömür kesin ürün ömrü gibi sunulmamalı; örneklem sayısı, hesaplama yöntemi ve belirsizlik açıklanmalıdır. Ham yorum metni izin/koşullar doğrulanmadan kopyalanmamalı veya kalıcı saklanmamalıdır.
+* Karşılaştırma sağlayıcısı, API/affiliate feed'i veya kullanıcının verdiği ürün bağlantısı için kullanım şartları, atıf, güncelleme sınırları ve ücretler önceden doğrulanmalıdır. Trendyol/Hepsiburada dâhil hiçbir site izinsiz taranmamalıdır.
 * Ana akışlar (kayıt/giriş, ürün değerlendirme, karar kaydetme, kullanım ekleme ve silme, çıkış) gerçek cihaz veya emülatörde uçtan uca doğrulanmalıdır.
 * En azından doğrulama, maliyet hesapları, yetkisiz veri erişimi ve AI yanıtı ayrıştırması için otomatik testler bulunmalıdır. Her geliştirme aşamasının sonunda lint, TypeScript kontrolü ve ilgili testler çalıştırılmalıdır.
 
@@ -277,7 +289,9 @@ Her aşama tamamlanıp doğrulanmadan sonraki aşamanın otomatik olarak başlat
 4. **Manuel ürün akışı:** Fotoğraf/AI olmadan ürün oluşturma, karar kaydetme, envanter, kullanım logları, maliyet hesapları ve hata durumları.
 5. **AI entegrasyonu:** Sözleşmesi ve şema doğrulaması test edilmiş Edge Function, sağlayıcı secret'ı, limitler, hata/yeniden deneme davranışı ve manuel devam yolu.
 6. **Kalite ve gizlilik:** Birim/entegrasyon testleri, erişilebilirlik ve cihaz kontrolleri; gizlilik politikası, veri silme ve destek iletişim süreci.
-7. **Kapalı test ve yayın kararı:** EAS development/preview build, TestFlight ve Play Internal Testing; gerçek kullanıcı geri bildirimi, hata oranı ve AI istek maliyeti gözden geçirildikten sonra üretim yayını için ayrı onay.
+7. **Android cihaz testi:** Hızlı arayüz denemesi Expo Go ve QR koduyla yapılabilir; mevcut `worthly://` OAuth callback'i nedeniyle Google girişini tam test etmek için Android development build gerekir. Kullanıcıya yüklenebilir APK için EAS `preview`/internal dağıtım profili ve `eas.json` hazırlanmalıdır. EAS kotası/ücreti kontrol edilmeden build başlatılmaz. Alternatif yerel APK yolu Android SDK ve USB debugging gerektirir; bu makinede Android SDK/ADB henüz yok.
+8. **İsteğe bağlı ürün karşılaştırması:** Önce veri kaynağı/lisans/API ve maliyet onayı; sonra kategori metrik şeması, kaynaklı fiyat/puan/yorum ömrü verisi, erişilebilir karşılaştırma UI'ı ve veri yok/eskimiş/çakışan kaynak testleri. Bu özellik ana değerlendirme akışını engellememeli.
+9. **Kapalı test ve yayın kararı:** EAS development/preview build, TestFlight ve Play Internal Testing; gerçek kullanıcı geri bildirimi, hata oranı ve AI istek maliyeti gözden geçirildikten sonra üretim yayını için ayrı onay.
 
 ### Her aşama için tamamlanma tanımı
 
@@ -287,6 +301,13 @@ Her aşama tamamlanıp doğrulanmadan sonraki aşamanın otomatik olarak başlat
 * Hata, boş durum, yüklenme ve izin reddi durumları ele alınmış olmalı.
 * Değişiklik ve bilinen sınırlamalar kısa bir teslim notunda belirtilmeli; üretim verisine veya mağaza yayınına etki eden adımlar kullanıcı onayı beklemeli.
 
+### Android telefonunda deneme seçenekleri
+
+* **Hemen, yalnızca ön izleme:** Bilgisayarda `npx expo start` çalıştırılır; telefon ve bilgisayar aynı Wi-Fi'deyken Android'de Expo Go ile QR kod taranır. Bağlantı kurulamazsa tünel modu değerlendirilebilir. Bu yöntem ekranları, formu ve temel akışları denemek içindir; özel `worthly://` şemalı Google OAuth'un çalışacağı varsayılmamalıdır.
+* **OAuth dâhil gerçek uygulama testi:** Android development build/APK hazırlanıp telefona yüklenir. Uygulama özel URL şemasıyla çalışır; geliştirme sunucusuna bağlanabilir. Projede henüz `eas.json` yoktur. EAS kullanılacaksa ücretsiz build kotası ve olası ücretler doğrulanmalı, sonra kullanıcı onayı alınmalıdır.
+* **Bilgisayarda yerel APK:** Android Studio, Android SDK/ADB ve USB debugging gerekir. SDK/ADB bu geliştirme makinesinde kurulu olmadığı için şu an hazır bir yerel Android APK üretim yolu yoktur.
+* Play Store yayını bu test yöntemlerinin hiçbirinin ön koşulu değildir; test APK'sı kullanıcıya doğrudan ve güvenli biçimde verilebilir. Üretim imzalama anahtarı sohbet veya repoya konulmamalıdır.
+
 ## 11. Araçlar Bağlandığında Gerekenler ve Açık Ürün Kararları
 
 Otonom geliştirme başlamadan önce aşağıdakileri hazırlayıp erişim kapsamını en düşük gerekli izinlerle sınırlandırın:
@@ -295,6 +316,7 @@ Otonom geliştirme başlamadan önce aşağıdakileri hazırlayıp erişim kapsa
 * Supabase geliştirme projesi; migration ve Edge Function dağıtımı için ayrı, sınırlı yetkili erişim. Üretim secret'larını sohbet veya kaynak kodla paylaşmayın.
 * EAS/Expo hesabı ve gerekli mağaza geliştirici hesapları; mağaza imzalama anahtarları ve üretim yayın izinleri otomasyondan ayrı tutulmalı.
 * AI sağlayıcı hesabı, kullanım limiti ve harcama uyarısı; önce geliştirme anahtarı ve düşük limitli test ortamı.
+* Karşılaştırma için ürün kataloğu, fiyat, teknik özellik ve puan kaynağına erişim hakkı; her kaynak için kullanım koşulları, güncelleme sıklığı, atıf ve ücret bilgisi. Kaynak yetkisi verilmeden otomatik web taraması yapılmamalıdır.
 * Uygulamanın adı/marka uygunluğu, destek e-posta adresi, gizlilik politikası barındırma yeri ve kullanıcı verisi silme sorumlusu.
 
 ### Onaylanmış ürün kararları
@@ -309,8 +331,9 @@ Otonom geliştirme başlamadan önce aşağıdakileri hazırlayıp erişim kapsa
 
 ### Hesap durumu ve maliyet kapısı
 
-* Mevcut olduğu belirtilenler: GitHub, Supabase ve OpenAI veya Google AI sağlayıcı hesabı. Hesapların proje için doğru erişim ve faturalandırma durumunda olduğu henüz doğrulanmış değildir.
-* Expo/EAS, Apple Developer ve Google Play Console erişimleri belirsizdir; hesap oluşturma veya ücretli üyelik gerektiren bir adıma başlanmadan önce kullanıcıdan onay alınmalıdır.
+* **Google OAuth:** Google Cloud'da Web OAuth istemcisi oluşturuldu; Google Auth Platform External/Testing durumunda ve Supabase Google sağlayıcısı etkin. Yalnızca test kullanıcısı erişebilir; uygulama yayınlanmış veya Google tarafından doğrulanmış değildir. Uygulama OAuth callback'i Supabase allowlist'ine eklendi.
+* **Expo:** Kullanıcı ücretsiz Expo hesabını oluşturdu. İlk kurulum sihirbazı `halilefeakbunar` adlı boş başlangıç projesini oluşturdu; bu proje Worthly deposuna bağlanmadı ve henüz build alınmadı. Yerel geliştirme için Expo hesabı gerekmez; EAS kullanımı ve olası kota/ücretler ayrıca kontrol edilmeden başlatılmayacaktır.
+* **Apple Developer:** Kullanıcı 99 USD/yıl üyelik ücretini kabul etmedi; Apple ile giriş ve App Store yayını bu nedenle ertelendi. Google Play Console erişimi/yayın durumu belirsizdir.
 * İlk geliştirme; yerel çalıştırma, ücretsiz katmanların güncel sınırlarını kontrol etme ve AI için sahte/mock yanıtlarla test etme üzerine kurulmalıdır. Ücretsiz katmanda bile kullanımın ücret oluşturma olasılığı varsa gerçek API çağrısı yapmadan önce maliyet ve limitler doğrulanmalıdır.
 * Gerçek AI analizi, e-posta gönderim servisi, bulut build, özel alan adı, izleme servisi ve mağaza yayını maliyet veya faturalandırma riski taşıyabilir. Bunların her biri için ayrı maliyet teyidi ve açık kullanıcı onayı gerekir. Ücretsiz kota varsayımıyla sessizce ilerlenmemelidir.
 * Parola, API anahtarı, kurtarma kodu veya 2FA kodu sohbet mesajı olarak istenmemeli ve kaynak koda yazılmamalıdır. Giriş gerektiğinde kullanıcı ilgili güvenli giriş ekranını kendisi kullanmalıdır.
@@ -325,8 +348,10 @@ Otonom geliştirme başlamadan önce aşağıdakileri hazırlayıp erişim kapsa
 
 1. Ücretsiz katmanların güncel limitleri ve faturalandırma ayarları görülünce hangi servislerin maliyetsiz şekilde kullanılabileceği.
 2. Uygulama mağazalarında yayın hedefi ve bunun gerektirdiği hesap/üyelik maliyetleri.
+3. Ürün karşılaştırmasında kullanılacak izinli ürün/fiyat/puan/veri kaynakları, olası API/affiliate maliyeti ve ilk sürümde gösterilecek kategori metrikleri.
+4. Android testinde önce Expo Go ile sınırlı ön izleme mi, yoksa EAS/local development APK mı kullanılacağı; EAS kota/ücret şartları.
 
-Bu kararlar netleşene kadar güvenli varsayılan: yerel geliştirme ve gerektiğinde mock AI, fotoğrafı kalıcı saklamama, abonelik/hatırlatma eklememe, servislerde faturalandırmayı açmama ve üretim ortamında hiçbir otomatik değişiklik yapmamaktır. Gemini Edge Function geliştirme projesine dağıtılmış olsa da gerçek çağrı ve maliyet limiti doğrulanmadan üretim kullanımı yapılmamalıdır.
+Bu kararlar netleşene kadar güvenli varsayılan: yerel geliştirme ve gerektiğinde mock AI, fotoğrafı kalıcı saklamama, abonelik/hatırlatma eklememe, karşılaştırmayı kullanıcı isteğine ve izinli kaynağa bağlama, servislerde faturalandırmayı açmama ve üretim ortamında hiçbir otomatik değişiklik yapmamaktır. Gemini Edge Function geliştirme projesine dağıtılmış olsa da gerçek çağrı ve maliyet limiti doğrulanmadan üretim kullanımı yapılmamalıdır.
 
 ## 12. Güncel Proje Durumu (20 Aralık 2026)
 
@@ -335,38 +360,46 @@ Bu bölüm, uygulama geliştirme ve hesap bağlantıları ilerledikçe güncelle
 ### Tamamlananlar
 
 * **GitHub:** `halilefeakbunar/worthly-app` private deposu oluşturuldu. İlk sürüm `main` dalına `b0b098b` commit'iyle push edildi.
-* **Yerel uygulama iskeleti:** Expo SDK 58, React Native, TypeScript ve Expo Router kuruldu. Supabase client, temel auth ekranı, envanter, ürün giriş/değerlendirme ve rapor ekranlarının ilk sürümü eklendi.
+* **Yerel uygulama iskeleti:** Expo SDK 58, React Native, TypeScript ve Expo Router kuruldu. Supabase client, e-posta/şifre ve Google giriş akışı, envanter, ürün değerlendirme ve rapor ekranları eklendi. Native oturum saklaması `expo-secure-store` ile yapılandırıldı; gerçek cihaz doğrulaması henüz yapılmadı.
 * **Supabase:** `worthly-dev` adlı Free Plan geliştirme projesi `eu-central-2` bölgesinde oluşturuldu ve `ACTIVE_HEALTHY` duruma ulaştı. Mobil uygulamanın URL ve publishable key'i yerel `.env` dosyasına yazıldı; `.env` Git tarafından yok sayılır ve depoya eklenmemiştir.
+* **Google OAuth:** Giriş düğmesi ve PKCE callback akışı eklendi; `worthly://auth/callback` ile yerel web callback'i Supabase allowlist'ine kaydedildi. Geliştirme tarayıcısında Google ile giriş başarılı biçimde doğrulandı. Google onay ekranı Testing modundadır; gerçek Android/iOS deep link testi henüz yapılmadı.
 * **Veritabanı:** Profiller, ürünler ve kullanım kayıtları tabloları oluşturuldu; RLS politikaları, temel alan doğrulamaları, kullanıcı profili trigger'ı ve indeksler uygulandı. Aynı şema migration dosyası olarak `supabase/migrations/` altında kaynak kontrole eklendi.
-* **Gemini backend:** `GEMINI_API_KEY` Supabase Edge Function Secrets içinde tanımlı. JWT doğrulamalı `analyze-product` Edge Function dağıtıldı; giriş kontrolü, görsel boyutu sınırı ve AI JSON yanıtı doğrulaması bulunuyor. Anahtar sohbet veya kaynak koda alınmadı.
-* **İlk doğrulama:** `npx tsc --noEmit` ve `npx expo export --platform web` başarılı.
+* **Gemini backend:** `GEMINI_API_KEY` Supabase Edge Function Secrets içinde tanımlı. JWT doğrulamalı `analyze-product` Edge Function dağıtıldı; giriş kontrolü, görsel boyutu sınırı, JSON yanıtı doğrulaması ve sağlayıcı hata durumu loglaması bulunuyor. Anahtar sohbet veya kaynak koda alınmadı.
+* **Model güncellemesi:** İlk canlı istek, kullanımdan kaldırılmış `gemini-2.5-flash` modelinde 404 verdi. Varsayılan model, görsel girdiyi destekleyen ve Google AI Studio'nun Free Tier tablosunda ücretsiz listelenen `gemini-3.5-flash-lite` olarak güncellendi. Google model yaşam döngüsü belgesinde önceki modelin 20 Ekim 2026'da emekliye ayrıldığı belirtiliyor; [model yaşam döngüsü](https://docs.cloud.google.com/gemini/platform/models/model-versions?hl=en) ve [güncel model/ücret bilgisi](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite). Ücretsiz katmanın kota sınırları devam eder; ücretli katman veya billing açılmadı.
+* **Görsel test verisi:** Kahve makinesi, dikey süpürge, kapüşonlu sweatshirt ve spor ayakkabı için kamu malı/CC0 görselleri `worthly-app/assets/test-products/` altına eklendi. Kaynak, üretici ve lisans bilgisi `credits.json` içinde tutuluyor. Görseller test akışında seçilebilir; test ürünlerinin kaydedilmesi engellendi.
+* **UI/UX:** Giriş, envanter, değerlendirme ve rapor ekranları tutarlı bir renk/typography/kart sistemiyle yenilendi; alt navigasyon ikonları eklendi. Boş envanter ve rapor durumları ile ürün değerlendirme akışı görsel olarak tamamlandı.
+* **Ürün değerlendirme ve AI testi:** Fotoğrafsız manuel akış korunuyor; kullanıcı ürün adı/fiyatı inceleyip kendi kararıyla kaydediyor. Dört örnek kategorinin tamamında Gemini'den yapılandırılmış yanıt alındı; ek testte, görselde fiyat etiketi yoksa `detected_price` boş kalacak şekilde prompt iyileştirildi. İlk yeni model isteğinde geçici 503 görüldü; sonraki istekler başarılı oldu. Hiçbir örnek ürün veritabanına kaydedilmedi.
+* **Doğrulama:** TypeScript kontrolü, değiştirilen dosyaların hedefli ESLint kontrolü ve `npx expo export --platform web` başarılı. Geliştirme tarayıcısında giriş, boş envanter, görsel seçme ve AI inceleme ekranları açıldı.
 
 ### Devam eden / kısmen tamamlananlar
 
-* **Faz 1 — Altyapı:** Expo, TypeScript, Router, Supabase SDK ve Zustand hazır. Planlanan bütün görsel paketleri/NativeWind entegrasyonu henüz kullanılmıyor; uygulamanın görsel tasarımı ilk iskelet düzeyinde.
-* **Faz 2 — Supabase/AI:** Şema canlı geliştirme projesine uygulandı ve Edge Function dağıtıldı. Migration henüz temiz bir boş veritabanında tekrar çalıştırılarak doğrulanmadı; RLS için iki kullanıcıyla olumsuz erişim testleri yok. Gemini çağrısı, maliyet/ücretsiz kota koşulları ve model erişimi doğrulanmadığı için henüz uçtan uca test edilmedi.
-* **Faz 3 — Ekranlar:** E-posta/şifre ile temel kayıt/giriş, ürün ekleme, sahip olunan ürünleri çekme, kullanım logu ekleme ve basit rapor iskeleti var. Ürün değerlendirme sonucu kullanıcıya ayrı önizleme/onay adımıyla gösterilmiyor; fotoğraf seçilirse AI çağrısı yapılıyor, fotoğrafsız analiz akışı henüz AI'ya bağlanmıyor. Apple/Google OAuth, çıkış, silme/geri alma, kullanım logu silme ve destek formu henüz yok.
-* **AI ve fiyat:** Uygulama AI tarafından tespit edilen fiyatı açık kullanıcı onayı almadan ürün kaydına uygulamamalı; mevcut ilk ekran bunun için gereken sonuç/onay akışını henüz tamamlamıyor. Gerçek AI'ya fiyat göndermeden önce ürün fiyatının ve TRY'nin kullanıcı girdisi olarak korunması test edilmeli.
+* **Faz 1 — Altyapı:** Expo, TypeScript, Router, Supabase SDK, Zustand, SecureStore ve ESLint hazır. NativeWind projede olsa da ekranlarda kullanılmıyor. `dist` TypeScript kapsamı dışında bırakıldı; web export'tan sonra tip kontrolü kararlı çalışıyor.
+* **Faz 2 — Supabase/AI:** Şema canlı geliştirme projesine uygulandı ve Edge Function dağıtıldı. Migration temiz bir veritabanında yeniden çalıştırılarak doğrulanmadı; RLS için iki kullanıcıyla olumsuz erişim testleri yok. Gemini'nin ücretsiz kota ve oran sınırları uygulama içinde ayrıca izlenmiyor.
+* **Faz 3 — Ekranlar:** Tarayıcıda e-posta/şifre ve Google PKCE giriş akışı, fotoğrafsız değerlendirme, görselli AI analizi, kullanıcı onayı, boş envanter/rapor ve kullanım ekleme kontrol edildi. Native deep link, gerçek cihaz ve erişilebilirlik testleri henüz yapılmadı. Apple ile giriş ertelendi; çıkış, kullanım kaydı silme/geri alma, hesap/veri silme ve destek formu henüz yok.
+* **AI ve fiyat:** Model görseldeki ürün türünü tanıyabiliyor; örnek fotoğraflarda görünen fiyat etiketi olmadığından `detected_price` null bekleniyor. Model görüşü yalnızca kullanıcının girdiği fiyat/kullanım/ömür varsayımlarına dayanır; piyasa fiyatı veya ürün kalitesi doğrulamaz.
 
 ### Henüz yapılmamışlar / MVP tamamlanmadan önce gerekenler
 
-* Apple ve Google OAuth ayarları, yönlendirme URL'leri ve gerçek cihazda giriş testi.
-* Test altyapısı: maliyet formülü, input doğrulama, AI yanıt şeması ve RLS çapraz kullanıcı testleri; şu anda otomatik davranış testleri yok.
-* Cihazda/emülatörde ana akışların test edilmesi; hata, yüklenme, boş durum, izin reddi ve bağlantı kesintisi UX'i.
-* AI çağrısı için Google AI Studio faturalandırma/kota/harcama koşullarının kullanıcı tarafından teyidi. Canlı AI çağrıları açık bütçe sınırı nedeniyle beklemede; Edge Function'ın dağıtılmış olması ücretli kullanım onayı değildir.
+* Google OAuth native deep link testi için development build gerekir; Expo Go özel uygulama scheme'i ile OAuth testini desteklemez. Apple OAuth, ücretli Apple Developer üyeliği ayrıca onaylanmadıkça kapsam dışı.
+* Otomatik davranış testleri henüz yok. Maliyet formülü, input doğrulama, AI yanıt şeması (özellikle görünür fiyat yokken null), görsel yükleme ve RLS çapraz kullanıcı testleri eklenmeli. Tam lint ve test suite son kez çalıştırılmalı.
+* Android telefonunda test: Expo Go ile arayüz ön izlemesi yapılabilir; özel `worthly://` callback'li Google OAuth için development build gerekir. Projede henüz `eas.json` veya kurulu Android SDK/ADB yok; APK üretilmedi ve EAS build başlatılmadı.
+* İsteğe bağlı karşılaştırma ekranı yalnızca planlandı; henüz kodlanmadı. Yetkili veri kaynağı, ürün kataloğu, fiyat/puan API'si ve lisans/maliyet şartları seçilmedi.
+* Cihazda/emülatörde ana akışların tamamının test edilmesi; hata, yüklenme, boş durum, izin reddi ve bağlantı kesintisi UX'i.
+* Gemini çağrılarını Free Tier'ın güncel istek/token limitleri içinde tutmak; ücretsiz kota aşılırsa billing veya ücretli modele geçmeden kullanıcı onayı almak. Görsel aktarımı ve Free Tier veri kullanım koşulları yayın öncesi gözden geçirilmeli.
 * Kullanım kaydını geri alma, tarih/saat dilimi davranışı, ürün ayrıntısı/düzenleme, hesap/veri silme ve destek formu.
-* EAS, TestFlight, Play Internal Testing, gizlilik politikası ve mağaza hazırlıkları. Expo/mağaza hesapları veya ücretli üyelikler bağlanmadı; mağaza yayını kapsam dışı ve ayrıca onay bekler.
+* EAS, TestFlight, Play Internal Testing, gizlilik politikası ve mağaza hazırlıkları. Expo hesabı var ancak boş onboarding projesi Worthly'ye bağlı değil; cloud build başlatılmadı. Apple üyeliği yok ve Google Play Console durumu belirsiz; mağaza yayını ayrıca onay bekler.
 * `npm install` sırasında 7 orta seviyeli npm audit uyarısı raporlandı. Bağımlılıkların etkisi ayrıca incelenmeden `npm audit fix --force` çalıştırılmadı.
 
 ### Şu anki genel değerlendirme
 
-Proje **Faz 1’in temel iskeleti** ve **Faz 2’nin backend başlangıç adımları** seviyesinde. Faz 3 için ekranların ilk taslakları mevcut, fakat kritik kullanıcı akışları tamamlanıp doğrulanmadı. Uygulama şu anda demo/MVP geliştirme başlangıcıdır; üretime veya mağazaya çıkmaya hazır değildir.
+Proje **Faz 1'in çalışan iskeleti**, **Faz 2'nin canlı backend'i** ve **Faz 3'ün temel kullanıcı akışları** seviyesinde. Dört kategori görselle Gemini'nin Free Tier modeli uçtan uca denenmiş, modern web arayüzü doğrulanmıştır. Android APK/development build henüz yoktur. İsteğe bağlı ürün karşılaştırması planlandı ancak kaynak ve lisans kararı bekliyor. Otomatik testler, gerçek cihaz doğrulaması, migration tekrarı, RLS negatif testleri ve hesap/veri yönetimi tamamlanmadan MVP üretime veya mağazaya hazır değildir.
 
 ### Önerilen sonraki sıra
 
-1. Yerel uygulamayı gerçek cihazda açıp mevcut kayıt/giriş ve navigation sorunlarını düzeltmek.
-2. Ürün ekleme formunu ve AI analiz sonucunu birbirinden ayırmak; görsel olmadan manuel akışı eksiksiz yapmak; AI fiyatını kullanıcı onayına bağlamak.
-3. OAuth sağlayıcılarını ve uygulama deep link'lerini yapılandırmak; gerekli hesap ekranlarını kullanıcı kendi oturumuyla açmalı.
-4. RLS ve ürün/kullanım kuralları için otomatik testleri eklemek; temiz kurulum migration'ını doğrulamak.
-5. Gemini ücretsiz kullanım ve harcama sınırları netleşmeden gerçek çağrı yapmamak; netleşince sınırlı test ve açık onayla doğrulamak.
-6. Destek formu, veri silme ve gizlilik gereksinimlerini tamamlamak; ancak bundan sonra kapalı test build'lerine geçmek.
+1. Değerlendirme, fiyat ayrıştırma/onayı, `detected_price` doğrulaması ve örnek görsellerin kaydedilmediği durum için otomatik testler eklemek; lint ve testleri tam çalıştırmak.
+2. RLS çapraz kullanıcı negatif testleri eklemek ve migration'ı temiz bir Supabase veritabanında doğrulamak.
+3. Android'de önce Expo Go ile UI ön izlemesi yapmak; tam OAuth testi için EAS kotası/ücreti kontrol edilip onaylandıktan sonra development APK hazırlamak. Apple girişi üyelik ücreti onaylanana kadar ertelenir.
+4. Karşılaştırma için izinli API/affiliate feed'i veya kullanıcı bağlantısı seçeneklerini araştırıp koşul, veri kapsamı, güncellik ve maliyet matrisini çıkarmak; onay olmadan otomatik tarama yapmamak.
+5. Kullanım kaydını geri alma, karar geçmişi, çıkış, hesap/veri silme, destek ve gizlilik gereksinimlerini tamamlamak.
+6. Free Tier limitlerini izleyerek AI test kapsamını kontrollü genişletmek; billing/ücretli modele geçmeden önce açık kullanıcı onayı almak.
+7. Ancak bu kapılar geçildikten sonra EAS kapalı test build'lerine geçmek; ücretli build veya mağaza işlemini ayrıca onaylatmak.

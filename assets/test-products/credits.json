@@ -1,0 +1,33 @@
+[
+  {
+    "file": "coffee-machine.jpg",
+    "title": "Keurig Coffee Machine",
+    "creator": "MarkBuckawicki",
+    "license": "CC0 1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Keurig_Coffee_Machine.jpg"
+  },
+  {
+    "file": "vacuum-cleaner.jpg",
+    "title": "Sebo Felix 'Fun' Upright Vacuum Cleaner Hoover",
+    "creator": "Jettmuss",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Sebo_Felix_%27Fun%27_Upright_Vacuum_Cleaner_Hoover.jpg"
+  },
+  {
+    "file": "hoodie.jpg",
+    "title": "Hoodie man",
+    "creator": "SteelAvenger",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:Hoodie_man.jpg"
+  },
+  {
+    "file": "sneakers.jpg",
+    "title": "Nike Air Jordan IV",
+    "creator": "Osyffar",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Nike_Air_Jordan_IV.jpg"
+  }
+]
